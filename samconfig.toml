@@ -3,7 +3,7 @@
 version = 0.1
 
 [default.global.parameters]
-stack_name = "dianai-edu"
+stack_name = "dianai-edu-local"
 
 [default.build.parameters]
 cached = true
@@ -16,6 +16,34 @@ lint = true
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 resolve_s3 = true
+parameter_overrides = "Environment=dev BucketBaseName=dianai-local-storage"
+
+[dev.global.parameters]
+stack_name = "dianai-edu-dev"
+
+[dev.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+resolve_s3 = true
+parameter_overrides = "Environment=dev BucketBaseName=dianai-dev-storage"
+
+[qa.global.parameters]
+stack_name = "dianai-edu-qa"
+
+[qa.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = false
+resolve_s3 = true
+parameter_overrides = "Environment=qa BucketBaseName=dianai-qa-storage"
+
+[prod.global.parameters]
+stack_name = "dianai-edu-prod"
+
+[prod.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+parameter_overrides = "Environment=prod BucketBaseName=dianai-prod-storage"
 
 [default.package.parameters]
 resolve_s3 = true

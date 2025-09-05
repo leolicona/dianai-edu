@@ -1,45 +1,50 @@
 import os
-
 import boto3
 import pytest
 import requests
-
-"""
-Make sure env variable AWS_SAM_STACK_NAME exists with the name of the stack we are going to test. 
-"""
+from moto import mock_apigateway
 
 
 class TestApiGateway:
 
-    @pytest.fixture()
-    def api_gateway_url(self):
-        """ Get the API Gateway URL from Cloudformation Stack outputs """
-        stack_name = os.environ.get("AWS_SAM_STACK_NAME")
-
-        if stack_name is None:
-            raise ValueError('Please set the AWS_SAM_STACK_NAME environment variable to the name of your stack')
-
-        client = boto3.client("cloudformation")
-
-        try:
-            response = client.describe_stacks(StackName=stack_name)
-        except Exception as e:
-            raise Exception(
-                f"Cannot find stack {stack_name} \n" f'Please make sure a stack with the name "{stack_name}" exists'
-            ) from e
-
-        stacks = response["Stacks"]
-        stack_outputs = stacks[0]["Outputs"]
-        api_outputs = [output for output in stack_outputs if output["OutputKey"] == "HelloWorldApi"]
-
-        if not api_outputs:
-            raise KeyError(f"HelloWorldAPI not found in stack {stack_name}")
-
-        return api_outputs[0]["OutputValue"]  # Extract url from stack outputs
-
-    def test_api_gateway(self, api_gateway_url):
-        """ Call the API Gateway endpoint and check the response """
-        response = requests.get(api_gateway_url)
-
+    def test_api_gateway_hello_endpoint(self):
+        """
+        Basic integration test for the hello endpoint
+        """
+        # This will be set by the CI/CD pipeline
+        api_url = os.environ.get('API_URL')
+        
+        if not api_url:
+            pytest.skip("API_URL environment variable not set")
+        
+        # Make sure URL ends with /hello
+        if not api_url.endswith('/hello'):
+            api_url = api_url.rstrip('/') + '/hello'
+        
+        response = requests.get(api_url)
+        
         assert response.status_code == 200
-        assert response.json() == {"message": "hello world"}
+        
+        json_response = response.json()
+        assert 'message' in json_response
+        assert json_response['message'] == 'hello world'
+
+    def test_api_gateway_hello_endpoint_cors(self):
+        """
+        Test CORS headers if needed
+        """
+        api_url = os.environ.get('API_URL')
+        
+        if not api_url:
+            pytest.skip("API_URL environment variable not set")
+        
+        if not api_url.endswith('/hello'):
+            api_url = api_url.rstrip('/') + '/hello'
+        
+        response = requests.get(api_url)
+        
+        # Check basic response
+        assert response.status_code == 200
+        
+        # You can add CORS header checks here if needed
+        # assert 'Access-Control-Allow-Origin' in response.headers

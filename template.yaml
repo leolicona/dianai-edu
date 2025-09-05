@@ -1,18 +1,45 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Transform: AWS::Serverless-2016-10-31
+Transform: AWS      BucketName: !Sub "${AWS::StackName}-${BucketBaseName}-${Environment}-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment-2016-10-31
 Description: >
   dianai-edu
 
   Sample SAM Template for dianai-edu
 
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, qa, prod]
+    Description: Environment name (dev, qa, prod)
+  BucketBaseName:
+    Type: String
+    Default: "dianai-storage"
+    Description: Base name for the S3 bucket
+
 # More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
 Globals:
   Function:
     Timeout: 3
-
     # You can add LoggingConfig parameters such as the Logformat, Log Group, and SystemLogLevel or ApplicationLogLevel. Learn more here https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-resource-function.html#sam-function-loggingconfig.
     LoggingConfig:
       LogFormat: JSON
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
 Resources:
   HelloWorldFunction:
     Type: AWS::Serverless::Function # More info about Function Resource: https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#awsserverlessfunction
@@ -38,7 +65,7 @@ Resources:
   MyS3Bucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub "${AWS::StackName}-my-bucket-${AWS::AccountId}"
+      BucketName: !Sub "${AWS::StackName}-dianai-storage-${AWS::AccountId}"
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -55,7 +82,7 @@ Resources:
     Type: AWS::ResourceGroups::Group
     Properties:
       Name:
-        Fn::Sub: ApplicationInsights-SAM-${AWS::StackName}
+        Fn::Sub: ApplicationInsights-SAM-${AWS::StackName}-${Environment}
       ResourceQuery:
         Type: CLOUDFORMATION_STACK_1_0
   ApplicationInsightsMonitoring:
@@ -83,3 +110,6 @@ Outputs:
   S3BucketArn:
     Description: S3 Bucket ARN
     Value: !GetAtt MyS3Bucket.Arn
+  Environment:
+    Description: Environment name
+    Value: !Ref Environment

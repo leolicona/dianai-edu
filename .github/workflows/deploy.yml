@@ -1,0 +1,146 @@
+name: Deploy SAM Application
+
+on:
+  push:
+    branches:
+      - main        # Deploy to prod
+      - develop     # Deploy to qa
+      - feature/*   # Deploy to dev
+  pull_request:
+    branches:
+      - main
+      - develop
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  determine-environment:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.env.outputs.environment }}
+      stack-name: ${{ steps.env.outputs.stack-name }}
+      should-deploy: ${{ steps.env.outputs.should-deploy }}
+    steps:
+      - name: Determine environment
+        id: env
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "environment=prod" >> $GITHUB_OUTPUT
+            echo "stack-name=dianai-edu-prod" >> $GITHUB_OUTPUT
+            echo "should-deploy=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == "refs/heads/develop" ]]; then
+            echo "environment=qa" >> $GITHUB_OUTPUT
+            echo "stack-name=dianai-edu-qa" >> $GITHUB_OUTPUT
+            echo "should-deploy=true" >> $GITHUB_OUTPUT
+          elif [[ "${{ github.ref }}" == refs/heads/feature/* ]]; then
+            echo "environment=dev" >> $GITHUB_OUTPUT
+            echo "stack-name=dianai-edu-dev-${{ github.run_number }}" >> $GITHUB_OUTPUT
+            echo "should-deploy=true" >> $GITHUB_OUTPUT
+          else
+            echo "environment=dev" >> $GITHUB_OUTPUT
+            echo "stack-name=dianai-edu-dev-pr-${{ github.event.number }}" >> $GITHUB_OUTPUT
+            echo "should-deploy=false" >> $GITHUB_OUTPUT
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.13'
+      
+      - name: Install dependencies
+        run: |
+          cd hello_world
+          pip install -r requirements.txt
+          pip install pytest
+      
+      - name: Run unit tests
+        run: |
+          cd tests/unit
+          python -m pytest . -v
+      
+      - name: Lint code
+        run: |
+          pip install flake8
+          flake8 hello_world/ --count --select=E9,F63,F7,F82 --show-source --statistics
+
+  build-and-deploy:
+    needs: [determine-environment, test]
+    runs-on: ubuntu-latest
+    if: needs.determine-environment.outputs.should-deploy == 'true'
+    environment: ${{ needs.determine-environment.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.13'
+      
+      - name: Install SAM CLI
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+      
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      
+      - name: Build SAM application
+        run: sam build --use-container
+      
+      - name: Deploy SAM application
+        run: |
+          sam deploy \
+            --stack-name ${{ needs.determine-environment.outputs.stack-name }} \
+            --parameter-overrides file://environments/${{ needs.determine-environment.outputs.environment }}-params.json \
+            --capabilities CAPABILITY_IAM \
+            --region ${{ env.AWS_REGION }} \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --resolve-s3
+      
+      - name: Run integration tests
+        if: needs.determine-environment.outputs.environment != 'prod'
+        run: |
+          # Get the API Gateway URL from CloudFormation outputs
+          API_URL=$(aws cloudformation describe-stacks \
+            --stack-name ${{ needs.determine-environment.outputs.stack-name }} \
+            --query 'Stacks[0].Outputs[?OutputKey==`HelloWorldApi`].OutputValue' \
+            --output text)
+          echo "API_URL=$API_URL" >> $GITHUB_ENV
+          
+          # Run integration tests
+          cd tests/integration
+          python -m pytest . -v
+        env:
+          API_URL: ${{ env.API_URL }}
+
+  cleanup-dev:
+    needs: [determine-environment, build-and-deploy]
+    runs-on: ubuntu-latest
+    if: |
+      always() && 
+      needs.determine-environment.outputs.environment == 'dev' && 
+      github.event_name == 'pull_request' && 
+      github.event.action == 'closed'
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      
+      - name: Delete dev stack
+        run: |
+          aws cloudformation delete-stack --stack-name ${{ needs.determine-environment.outputs.stack-name }}
+          aws cloudformation wait stack-delete-complete --stack-name ${{ needs.determine-environment.outputs.stack-name }}

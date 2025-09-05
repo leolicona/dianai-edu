@@ -1,6 +1,7 @@
 import json
-
 import pytest
+from unittest.mock import patch, MagicMock
+import os
 
 from hello_world import app
 
@@ -63,10 +64,46 @@ def apigw_event():
 
 
 def test_lambda_handler(apigw_event):
-
     ret = app.lambda_handler(apigw_event, "")
     data = json.loads(ret["body"])
 
     assert ret["statusCode"] == 200
     assert "message" in ret["body"]
+    assert data["message"] == "hello world"
+
+
+@patch.dict(os.environ, {'BUCKET_NAME': 'test-bucket', 'ENVIRONMENT': 'test'})
+@patch('boto3.client')
+def test_lambda_handler_with_s3(mock_boto3_client, apigw_event):
+    # Mock S3 client
+    mock_s3 = MagicMock()
+    mock_boto3_client.return_value = mock_s3
+    mock_s3.list_objects_v2.return_value = {'Contents': []}
+    mock_s3.put_object.return_value = {}
+    
+    # Mock context
+    context = MagicMock()
+    context.aws_request_id = 'test-request-id'
+    
+    # Call the function
+    response = app.lambda_handler(apigw_event, context)
+    
+    # Assertions
+    assert response['statusCode'] == 200
+    assert 'body' in response
+    
+    # Parse the JSON body
+    body = json.loads(response['body'])
+    assert 'message' in body
+
+
+def test_lambda_handler_simple_event():
+    # Test with minimal event
+    event = {}
+    context = MagicMock()
+    
+    response = app.lambda_handler(event, context)
+    
+    assert response['statusCode'] == 200
+    data = json.loads(response["body"])
     assert data["message"] == "hello world"

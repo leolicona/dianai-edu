@@ -1,0 +1,6 @@
+{
+  "Parameters": {
+    "Environment": "qa",
+    "BucketBaseName": "dianai-qa-storage"
+  }
+}
